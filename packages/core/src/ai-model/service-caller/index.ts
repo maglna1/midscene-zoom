@@ -591,12 +591,10 @@ export async function callAIWithObjectResponse<T>(
     abortSignal?: AbortSignal;
     jsonParserSource?: JsonParserSource;
     /**
-     * Multi-sample options. When any of these is set, the underlying
-     * completion call uses the requested `n`, `temperature`, and `logprobs`,
-     * and `samples?` is populated in the return value.
+     * 多采样选项。任一字段被设置时，底层完成请求会带上对应的 `n`、
+     * `temperature`、`logprobs`，并把 `samples?` 填到返回值里。
      *
-     * Defaults are preserved when all three are undefined (i.e. zero impact
-     * on the existing single-shot flow).
+     * 三个选项都为 undefined 时维持默认行为（对现有单次请求流程零影响）。
      */
     n?: number;
     temperature?: number;
@@ -610,10 +608,9 @@ export async function callAIWithObjectResponse<T>(
   usage?: AIUsageInfo;
   reasoning_content?: string;
   /**
-   * Per-sample parsed objects, present only when `n > 1` or `logprobs` was
-   * requested. The first sample is also returned as `content`. `avgLogprob`
-   * is the mean per-token log probability of the completion when the
-   * backend reported logprobs.
+   * 每个采样对应的解析后对象。仅在请求 `n > 1` 或 `logprobs` 时存在。
+   * 第一个采样会同时作为 `content` 返回。当后端回报了 logprobs 时，
+   * `avgLogprob` 是该完成内容的逐 token logprob 的平均值。
    */
   samples?: Array<{
     content: T;
@@ -649,7 +646,7 @@ export async function callAIWithObjectResponse<T>(
     };
   }
 
-  // Multi-sample path: ask the backend for n completions + (optionally) logprobs.
+  // 多采样路径：让后端一次性返回 n 个完成结果（可选带 logprobs）。
   const samples = await callAISamples(messages, modelRuntime, {
     n: options?.n ?? 1,
     temperature: options?.temperature,
@@ -668,8 +665,8 @@ export async function callAIWithObjectResponse<T>(
       source: options?.jsonParserSource ?? 'generic-object',
     });
     if (typeof parsed !== 'object' || parsed === null) {
-      // Skip unparseable samples rather than failing the whole batch.
-      // UI-Zoomer explicitly throws when ALL samples fail to parse.
+      // 跳过解析失败的采样，而不是直接让整批失败。
+      // 只有当所有采样都解析失败时，UI-Zoomer 才会在上层显式抛错。
       continue;
     }
     parsedSamples.push({
@@ -697,9 +694,9 @@ export async function callAIWithObjectResponse<T>(
 }
 
 /**
- * Internal helper for multi-sample / logprob-bearing completion calls.
- * Bypasses the streaming-aware `callAI` because the multi-sample path is
- * always non-streaming and needs raw `choices[]` access.
+ * 多采样 / 带 logprob 的完成请求的内部辅助函数。
+ * 绕开面向流式的 `callAI`，因为多采样路径总是非流式的，并需要直接
+ * 读取 `choices[]`。
  */
 async function callAISamples(
   messages: ChatCompletionMessageParam[],

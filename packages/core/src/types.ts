@@ -178,11 +178,11 @@ export interface ServiceTaskInfo {
   searchAreaUsage?: AIUsageInfo;
   reasoning_content?: string;
   /**
-   * Trace of a test-time-compute zoom strategy applied during this locate.
-   * Undefined when the strategy is 'off' (the default).
+   * 本次定位使用的 test-time-compute 放大策略的执行轨迹。
+   * 在 strategy 为 'off'（默认）时为 undefined。
    *
-   * Mirrors {@link ZoomTrace} from `@/ai-model/inspect-zoom`. Defined
-   * structurally here to avoid a type-level circular import.
+   * 结构上对应 `@/ai-model/inspect-zoom` 中的 {@link ZoomTrace}，
+   * 这里用结构化内联定义来避免类型循环。
    */
   zoomTrace?: {
     strategy: 'off' | 'zoomclick' | 'uizoomer' | 'auto';

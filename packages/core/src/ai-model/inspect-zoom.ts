@@ -24,15 +24,14 @@ import type { PixelBbox } from './shared/model-locate-result';
 const debugZoom = getDebug('ai:zoom');
 
 /* ------------------------------------------------------------------ *
- * Public types
+ * 公共类型
  * ------------------------------------------------------------------ */
 
 export interface ZoomCropRect extends Rect {
-  /** Which zoom iteration produced this crop (0 for the prezoom pass). */
+  /** 哪一轮放大产生了该裁剪（0 表示 prezoom 阶段）。 */
   depth: number;
   /**
-   * Width/height of the image that was actually sent to the model after
-   * the optional upscale step.
+   * 实际送入模型的图片在可选放大步骤之后的宽/高。
    */
   scaledWidth: number;
   scaledHeight: number;
@@ -41,13 +40,13 @@ export interface ZoomCropRect extends Rect {
 export interface ZoomTrace {
   strategy: TZoomStrategy;
   attempts: number;
-  /** UI-Zoomer reliability score S, when applicable. */
+  /** UI-Zoomer 的可靠性评分 S（如适用）。 */
   gatingScore?: number;
-  /** Whether the algorithm entered its crop-and-refine branch. */
+  /** 算法是否进入了「裁剪再细化」分支。 */
   usedZoom: boolean;
-  /** Crops the algorithm actually ran the model on, in original-image coords. */
+  /** 算法实际喂给模型的裁剪框，使用原图坐标。 */
   cropRects?: ZoomCropRect[];
-  /** A short human-readable warning (e.g. "logprobs unsupported, fell back to zoomclick"). */
+  /** 给人看的简短告警（例如 "logprobs unsupported, fell back to zoomclick"）。 */
   warning?: string;
 }
 
@@ -72,9 +71,9 @@ export interface UiZoomerConfig {
 
 export interface AiLocateElementWithZoomOptions extends LocateOptions {
   targetElementDescription: TUserPrompt;
-  /** Override the model config default. Highest priority. */
+  /** 覆盖 model config 的默认设置。最高优先级。 */
   zoomStrategy?: TZoomStrategy;
-  /** Override the model config default. */
+  /** 覆盖 model config 的默认设置。 */
   zoomConfig?: ZoomClickConfig & UiZoomerConfig;
 }
 
@@ -96,11 +95,11 @@ export const UI_ZOOMER_DEFAULTS = {
 } as const;
 
 /* ------------------------------------------------------------------ *
- * Pure helpers (exported for unit testing)
+ * 纯辅助函数（导出供单元测试使用）
  * ------------------------------------------------------------------ */
 
 export interface BboxSample {
-  bbox: PixelBbox; // [left, top, right, bottom] in the same image space
+  bbox: PixelBbox; // [left, top, right, bottom]，使用同一图像坐标系
   avgLogprob?: number;
 }
 
@@ -147,9 +146,9 @@ export function voteBbox(
   if (samples.length === 0) {
     throw new Error('voteBbox: no samples provided');
   }
-  // For each sample, count how many other samples are "compatible" (IoU > threshold).
-  // The most-voted sample (tie-broken by confidence) wins. Confidence is the
-  // mean exp(avgLogprob) over the winning group.
+  // 对每个采样，统计与之「兼容」（IoU > 阈值）的其他采样数量。
+  // 得票最多的采样胜出（票数相同则按置信度决断）。置信度定义为
+  // 胜出组内 exp(avgLogprob) 的平均值。
   const groups: Array<{ leader: number; members: number[]; confSum: number }> = [];
   const seen = new Array(samples.length).fill(false);
   for (let i = 0; i < samples.length; i++) {
@@ -197,18 +196,16 @@ export function bboxCenter(bbox: PixelBbox): { x: number; y: number } {
 }
 
 /**
- * Compute the adaptive Gaussian crop box used by UI-Zoomer when the
- * multi-sample agreement is low.
+ * 当 UI-Zoomer 多采样一致性较低时，计算其自适应高斯裁剪框。
  *
- * 1. Density-filter: keep the 75% of samples whose centers are closest
- *    to the median center.
- * 2. varInter = variance of the filtered centers.
- * 3. varIntra = mean of (size/4)^2 across filtered samples.
- * 4. sigmaTotal = sqrt(varInter + varIntra) (per axis).
- * 5. radius = sigmaScale * sigmaTotal.
- * 6. center = mean of filtered centers.
- * 7. crop box = [center - radius, center + radius], clipped to [0,1] in
- *    each axis and to at least minCropSize in pixels (using shotSize).
+ * 1. 密度过滤：保留中心点最接近中位数中心的 75% 采样。
+ * 2. varInter = 过滤后中心的方差。
+ * 3. varIntra = 过滤后各采样 (size/4)^2 的均值。
+ * 4. sigmaTotal = sqrt(varInter + varIntra)（按各轴分别计算）。
+ * 5. radius = sigmaScale * sigmaTotal。
+ * 6. center = 过滤后中心的均值。
+ * 7. 裁剪框 = [center - radius, center + radius]，在每条轴上夹到 [0,1]，
+ *    且保证像素尺寸至少为 minCropSize（依据 shotSize 换算）。
  */
 export function gaussianCropBox(
   samples: BboxSample[],
@@ -220,7 +217,7 @@ export function gaussianCropBox(
     throw new Error('gaussianCropBox: no samples provided');
   }
 
-  // Step 1: density filter (keep 75% closest to median center).
+  // 步骤 1：密度过滤（保留中心点最接近中位数中心的 75%）。
   const centers = samples.map((s) => bboxCenter(s.bbox));
   const medianX = median(centers.map((c) => c.x));
   const medianY = median(centers.map((c) => c.y));
@@ -235,34 +232,34 @@ export function gaussianCropBox(
   const keptCenters = sorted.map((x) => x.center);
   const keptSamples = sorted.map((x) => x.sample);
 
-  // Step 2: inter-variance of centers.
+  // 步骤 2：过滤后中心的 inter-方差。
   const meanX = mean(keptCenters.map((c) => c.x));
   const meanY = mean(keptCenters.map((c) => c.y));
   const varInterX = keptCenters.length > 1 ? variance(keptCenters.map((c) => c.x), meanX) : 0;
   const varInterY = keptCenters.length > 1 ? variance(keptCenters.map((c) => c.y), meanY) : 0;
 
-  // Step 3: intra-variance of sizes.
+  // 步骤 3：尺寸的 intra-方差。
   const intraXList = keptSamples.map((s) => Math.max(1, s.bbox[2] - s.bbox[0] + 1) / 4);
   const intraYList = keptSamples.map((s) => Math.max(1, s.bbox[3] - s.bbox[1] + 1) / 4);
   const varIntraX = mean(intraXList.map((v) => v * v));
   const varIntraY = mean(intraYList.map((v) => v * v));
 
-  // Step 4: total sigma per axis.
+  // 步骤 4：各轴上的总 sigma。
   const sigmaX = Math.sqrt(varInterX + varIntraX);
   const sigmaY = Math.sqrt(varInterY + varIntraY);
 
-  // Step 5: radius in normalized units.
+  // 步骤 5：归一化坐标下的半径。
   const radiusX = (sigmaScale * sigmaX) / shotSize.width;
   const radiusY = (sigmaScale * sigmaY) / shotSize.height;
 
-  // Step 6: build crop box around the filtered center, in normalized [0,1] coords.
-  // Convert to image coords first, then enforce minCropSize, then clip.
+  // 步骤 6：以过滤后的中心为基准，在归一化 [0,1] 坐标内构造裁剪框。
+  // 先转换到图像坐标，再强制满足 minCropSize，最后夹到原图边界。
   let left = meanX - radiusX * shotSize.width;
   let top = meanY - radiusY * shotSize.height;
   let right = meanX + radiusX * shotSize.width;
   let bottom = meanY + radiusY * shotSize.height;
 
-  // Enforce minimum crop size in pixels.
+  // 强制保证裁剪尺寸至少为指定像素值。
   const w = right - left;
   const h = bottom - top;
   if (w < minCropSize) {
@@ -276,7 +273,7 @@ export function gaussianCropBox(
     bottom += pad;
   }
 
-  // Step 7: clip to image bounds.
+  // 步骤 7：夹到原图边界。
   left = Math.max(0, left);
   top = Math.max(0, top);
   right = Math.min(shotSize.width, right);
@@ -310,7 +307,7 @@ function median(xs: number[]): number {
 }
 
 /* ------------------------------------------------------------------ *
- * Common preparation helpers
+ * 通用预处理辅助函数
  * ------------------------------------------------------------------ */
 
 function addUsage(a?: AIUsageInfo, b?: AIUsageInfo): AIUsageInfo | undefined {
@@ -333,9 +330,8 @@ function addUsage(a?: AIUsageInfo, b?: AIUsageInfo): AIUsageInfo | undefined {
 }
 
 /**
- * Build the system + user messages the standard locate flow uses, plus the
- * prepared image. Used by UI-Zoomer to make its multi-sample call with the
- * same image the single-shot flow would have sent.
+ * 构造标准定位流程所用的 system + user 消息以及预处理后的图片。
+ * UI-Zoomer 用它发起多采样请求，所用图片与单次流程一致。
  */
 async function buildLocateMessages(options: {
   context: UIContext;
@@ -401,9 +397,8 @@ async function buildLocateMessages(options: {
 }
 
 /**
- * Run a single AiLocateElement on the given context, normalize the resulting
- * rect to original-image coords via any `searchConfig.mapping`, and return
- * the rect plus usage/element info.
+ * 在给定 context 上运行一次 AiLocateElement，通过 `searchConfig.mapping`
+ * 将结果矩形归一化回原图坐标，并返回矩形和 usage / element 信息。
  */
 async function locateOnImage(options: {
   context: UIContext;
@@ -440,7 +435,7 @@ function makeTrace(
 }
 
 /* ------------------------------------------------------------------ *
- * ZoomClick
+ * ZoomClick 算法
  * ------------------------------------------------------------------ */
 
 export async function runZoomClick(
@@ -454,7 +449,7 @@ export async function runZoomClick(
   let attempts = 0;
   let usageAcc: AIUsageInfo | undefined;
 
-  // ① Pre-zoom: full-image + NxN patch grid.
+  // ① 预放大：全图 + NxN patch 网格。
   const direct = await locateOnImage({
     context,
     targetElementDescription,
@@ -490,8 +485,7 @@ export async function runZoomClick(
         }
       }
       if (nearest && minDist > cfg.prezoomPxThresh) {
-        // Full-image prediction is too far from any patch prediction: trust
-        // the nearest patch instead.
+        // 全图预测与任一 patch 预测都相距过远：以最近的 patch 为准。
         center = nearest.point;
       }
     }
@@ -503,7 +497,7 @@ export async function runZoomClick(
     );
   }
 
-  // ② Iterative zoom-in.
+  // ② 迭代放大。
   let lastResult: LocateResult = {
     ...direct,
     rect: center
@@ -570,11 +564,11 @@ export async function runZoomClick(
     lastResult = r;
 
     if (!r.rect) {
-      // Cannot refine further; keep the previous center.
+      // 已无法继续细化，保留上一次的中心点。
       break;
     }
 
-    // Map the refined bbox center back to original-image coords.
+    // 把细化后的 bbox 中心映射回原图坐标。
     const inner = rectCenter(r.rect);
     center = {
       x: crop.rect.left + inner.x,
@@ -582,11 +576,10 @@ export async function runZoomClick(
     };
   }
 
-  // Map lastResult's rect back to original-image coords. The refines used a
-  // searchConfig with mapping, so AiLocateElement already returned a rect in
-  // original coords. For the very first direct call, no mapping was used so
-  // the rect is already in original coords. Either way, lastResult.rect is
-  // in original-image space.
+  // 把 lastResult.rect 映射回原图坐标。细化阶段使用了带 mapping 的
+  // searchConfig，所以 AiLocateElement 已经返回原图坐标的矩形。
+  // 第一次的直接调用没有 mapping，矩形本来就是原图坐标。
+  // 总之 lastResult.rect 始终位于原图坐标系。
   const trace = makeTrace('zoomclick', attempts, true, cropRects);
   return { ...lastResult, usage: usageAcc ?? lastResult.usage, zoomTrace: trace };
 }
@@ -641,7 +634,7 @@ async function prezoomPatches(options: {
           usage: res.usage,
         });
       } else if (res.usage) {
-        // Still account for the cost even when the patch produced nothing.
+        // 即便 patch 没有给出结果，也要把它产生的 usage 计费。
         out.push({ point: { x: NaN, y: NaN }, patch, usage: res.usage });
       }
     }
@@ -650,7 +643,7 @@ async function prezoomPatches(options: {
 }
 
 /* ------------------------------------------------------------------ *
- * UI-Zoomer
+ * UI-Zoomer 算法
  * ------------------------------------------------------------------ */
 
 export async function runUiZoomer(
@@ -660,7 +653,7 @@ export async function runUiZoomer(
     options;
   const cfg = { ...UI_ZOOMER_DEFAULTS, ...(options.zoomConfig ?? {}) };
 
-  // Prepare the image and prompts the same way genericLocate does.
+  // 与 genericLocate 一样准备图片和提示词。
   const { msgs, preparedSize, contentSize } = await buildLocateMessages({
     context,
     targetElementDescription,
@@ -706,12 +699,12 @@ export async function runUiZoomer(
     );
   }
 
-  // ② Reliability scoring.
+  // ② 可靠性评分。
   const cSpatial = spatialConsensus(samples.map((s) => s.bbox));
   const avgConf = mean(samples.map((s) => expLogprob(s.avgLogprob)));
   const S = cSpatial + avgConf;
 
-  // ③ Branch: vote if confident, otherwise adaptive crop.
+  // ③ 分支：置信度足够则投票，否则走自适应裁剪。
   if (S > cfg.gatingThreshold) {
     const winner = voteBbox(samples);
     const rect = pixelBboxToRect(winner.bbox);
@@ -729,7 +722,7 @@ export async function runUiZoomer(
     };
   }
 
-  // ④ Adaptive Gaussian crop.
+  // ④ 自适应高斯裁剪。
   const cropBbox = gaussianCropBox(
     samples,
     context.shotSize,
@@ -772,7 +765,7 @@ export async function runUiZoomer(
     abortSignal,
   });
 
-  // ⑥ The refined result is already in original coords thanks to searchConfig.mapping.
+  // ⑥ 借助 searchConfig.mapping，细化结果已经是原图坐标。
   const cropRects: ZoomCropRect[] = [
     {
       ...cropRect,
@@ -790,14 +783,14 @@ export async function runUiZoomer(
 }
 
 /* ------------------------------------------------------------------ *
- * Public wrapper
+ * 对外包装函数
  * ------------------------------------------------------------------ */
 
 /**
- * Resolve the effective zoom strategy using the priority:
+ * 按以下优先级解析出实际生效的 zoom 策略：
  *   1. `opts.zoomStrategy`
  *   2. `modelConfig.zoomStrategy`
- *   3. `MIDSCENE_ZOOM_STRATEGY` env var
+ *   3. 环境变量 `MIDSCENE_ZOOM_STRATEGY`
  *   4. 'off'
  */
 export function resolveZoomStrategy(
@@ -812,10 +805,9 @@ export function resolveZoomStrategy(
 }
 
 /**
- * Pick a concrete strategy for the 'auto' value. Prefers zoomclick because
- * it has no logprobs / n>1 dependency and works on every OpenAI-compatible
- * backend. The fallback to uizoomer is only used when the caller explicitly
- * requested uizoomer via opts or modelConfig.
+ * 为 'auto' 值挑选具体的策略。优先选择 zoomclick，因为它不依赖 logprobs /
+ * n>1，兼容所有 OpenAI 兼容后端。仅当调用方通过 opts 或 modelConfig 显式
+ * 请求 uizoomer 时才会回退到 uizoomer。
  */
 function resolveAutoStrategy(
   requested: TZoomStrategy,
@@ -826,9 +818,9 @@ function resolveAutoStrategy(
 }
 
 /**
- * Public wrapper: when the resolved strategy is 'off', this is a thin pass-
- * through to `AiLocateElement`. Otherwise it dispatches to the chosen
- * algorithm. Returned type is `LocateResult & { zoomTrace: ZoomTrace }`.
+ * 对外包装函数：当解析到的策略为 'off' 时直接透传到 `AiLocateElement`；
+ * 否则分派到对应的算法实现。返回类型为
+ * `LocateResult & { zoomTrace: ZoomTrace }`。
  */
 export async function AiLocateElementWithZoom(
   options: AiLocateElementWithZoomOptions,
