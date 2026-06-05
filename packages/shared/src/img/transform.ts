@@ -325,18 +325,17 @@ export async function cropByRect(
 }
 
 /**
- * Crop a square region centered on a point, optionally upscaling the result.
+ * 以指定中心点裁出一块正方形区域，可选对结果做放大。
  *
- * The crop rect is clipped to the source image bounds, so callers can pass a
- * center near the edges without overflowing. If `scale` is provided, the
- * cropped image is also upscaled (useful for feeding small targets to VLMs).
+ * 裁剪框会被夹到原图边界内，所以即便传入的中心点靠近边角也不会越界。
+ * 若同时传入 `scale`，裁剪结果会再放大一次（适合把较小的目标图交给 VLM）。
  *
- * @param imageBase64 - Source image (jpeg/png) as a base64 data URL.
- * @param center - Center point of the crop in the source image's pixel space.
- * @param size - Side length of the square crop in source pixels.
- * @param scale - Optional upscale factor applied after cropping.
- * @returns The cropped (and optionally upscaled) image plus the actual rect
- *          in source coordinates that was used (after clipping).
+ * @param imageBase64 - 原图的 base64 data URL（jpeg/png）。
+ * @param center - 裁剪中心点，使用原图像素坐标。
+ * @param size - 裁剪正方形的边长，单位为原图像素。
+ * @param scale - 可选，裁剪后对结果的放大倍数。
+ * @returns 裁剪（可选放大）后的图片，外加夹到边界后实际使用的
+ *          原图坐标矩形。
  */
 export async function cropByCenter(
   imageBase64: string,
@@ -359,11 +358,10 @@ export async function cropByCenter(
   let width = size;
   let height = size;
 
-  // Clip the rectangle to the actual image bounds so callers can pass
-  // centers near edges without producing an off-canvas crop.
+  // 把矩形夹到原图实际范围内，避免中心点靠近边缘时裁出界。
   const { width: imgW, height: imgH } = await imageInfoOfBase64(imageBase64);
   if (left < 0) {
-    width += left; // subtract abs(left)
+    width += left; // 减去 |left|
     left = 0;
   }
   if (top < 0) {

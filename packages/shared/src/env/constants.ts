@@ -88,8 +88,8 @@ interface IModelConfigKeys {
   reasoningEnabled: string;
   reasoningBudget: string;
   /**
-   * Test-time-compute zoom strategy + config. Same env var across intents
-   * because zoom is a per-locate concern, not per-intent.
+   * test-time-compute 放大策略及其配置。各 intent 复用同一组环境变量，
+   * 因为 zoom 是 per-locate 的概念而非 per-intent。
    */
   zoomStrategy: string;
   zoomConfig: string;

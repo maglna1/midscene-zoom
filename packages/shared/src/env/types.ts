@@ -79,7 +79,7 @@ export const MIDSCENE_REPORT_QUIET = 'MIDSCENE_REPORT_QUIET';
 
 export const MIDSCENE_PREFERRED_LANGUAGE = 'MIDSCENE_PREFERRED_LANGUAGE';
 
-// Test-time-compute zoom strategies for grounding (see packages/core/src/ai-model/inspect-zoom.ts)
+// grounding 流程的 test-time-compute 放大策略（见 packages/core/src/ai-model/inspect-zoom.ts）
 export const MIDSCENE_ZOOM_STRATEGY = 'MIDSCENE_ZOOM_STRATEGY';
 export const MIDSCENE_ZOOM_CONFIG_JSON = 'MIDSCENE_ZOOM_CONFIG_JSON';
 
@@ -457,16 +457,16 @@ export type CreateOpenAIClientFn = (
 ) => Promise<any>; // OpenAI instance, but typed as `any` to avoid dependency
 
 /**
- * Test-time-compute zoom strategy used by the grounding flow.
+ * grounding 流程使用的 test-time-compute 放大策略。
  *
- * - 'off' (default): no zoom, single-shot locate (existing behavior).
- * - 'zoomclick': ZoomClick algorithm — pre-zoom via full-image + patch grid, then
- *   iteratively crop and refine at the predicted center.
- * - 'uizoomer': UI-Zoomer algorithm — k-sample with temperature + logprobs, then
- *   adaptive Gaussian crop on disagreement. Requires the backend to support
- *   `n>1` and `logprobs=true`.
- * - 'auto': pick automatically based on model family and backend capability
- *   (currently prefers zoomclick because it has no logprobs dependency).
+ * - 'off'（默认）：不放大，保持单次定位的原有行为。
+ * - 'zoomclick'：ZoomClick 算法——先在全图 + patch 网格上预定位，
+ *   再以预测中心迭代裁剪细化。
+ * - 'uizoomer'：UI-Zoomer 算法——结合 temperature 与 logprobs 做 k 次
+ *   采样，不一致时再做一次高斯裁剪细化。需要后端支持 `n>1` 与
+ *   `logprobs=true`。
+ * - 'auto'：根据模型族与后端能力自动选择（目前会优先 zoomclick，
+ *   因为它不依赖 logprobs）。
  */
 export type TZoomStrategy = 'off' | 'zoomclick' | 'uizoomer' | 'auto';
 
@@ -478,8 +478,8 @@ export const ZOOM_STRATEGY_VALUES: TZoomStrategy[] = [
 ];
 
 /**
- * Tunable knobs for the zoom strategies. All fields are optional; missing
- * fields fall back to algorithm-specific defaults (see `inspect-zoom.ts`).
+ * 放大策略的可调参数。所有字段都是可选；未设置的字段会回退到
+ * 算法各自的默认值（见 `inspect-zoom.ts`）。
  */
 export interface IZoomConfig {
   // UI-Zoomer
@@ -492,7 +492,7 @@ export interface IZoomConfig {
   inRatio?: number;
   patchSize?: number;
   prezoomPxThresh?: number;
-  // shared
+  // 共有
   scale?: number;
 }
 
@@ -554,14 +554,12 @@ export interface IModelConfig {
    */
   reasoningBudget?: number;
   /**
-   * Test-time-compute zoom strategy applied during grounding.
-   * See {@link TZoomStrategy}. Defaults to 'off' which preserves the
-   * pre-existing single-shot locate behavior.
+   * grounding 阶段使用的 test-time-compute 放大策略。
+   * 参见 {@link TZoomStrategy}。默认 'off'，保持原有单次定位行为。
    */
   zoomStrategy?: TZoomStrategy;
   /**
-   * Tunable knobs for the selected zoom strategy.
-   * See {@link IZoomConfig}.
+   * 放大策略的可调参数。参见 {@link IZoomConfig}。
    */
   zoomConfig?: IZoomConfig;
   /**
