@@ -590,6 +590,18 @@ export async function callAIWithObjectResponse<T>(
   options?: {
     abortSignal?: AbortSignal;
     jsonParserSource?: JsonParserSource;
+    /**
+     * Multi-sample options. When any of these is set, the underlying
+     * completion call uses the requested `n`, `temperature`, and `logprobs`,
+     * and `samples?` is populated in the return value.
+     *
+     * Defaults are preserved when all three are undefined (i.e. zero impact
+     * on the existing single-shot flow).
+     */
+    n?: number;
+    temperature?: number;
+    logprobs?: boolean;
+    topLogprobs?: number;
   },
 ): Promise<{
   // TODO: `content` is a misleading name here because this is already the parsed object response. Consider renaming it to `object` or `data`.
@@ -597,29 +609,249 @@ export async function callAIWithObjectResponse<T>(
   contentString: string;
   usage?: AIUsageInfo;
   reasoning_content?: string;
+  /**
+   * Per-sample parsed objects, present only when `n > 1` or `logprobs` was
+   * requested. The first sample is also returned as `content`. `avgLogprob`
+   * is the mean per-token log probability of the completion when the
+   * backend reported logprobs.
+   */
+  samples?: Array<{
+    content: T;
+    contentString: string;
+    avgLogprob?: number;
+  }>;
 }> {
   const modelRuntime = resolveCompatibleModelRuntime(model);
   const { config: modelConfig, adapter } = modelRuntime;
-  const response = await callAI(messages, modelRuntime, {
+  const wantSamples =
+    (options?.n !== undefined && options.n > 1) || options?.logprobs === true;
+
+  if (!wantSamples) {
+    const response = await callAI(messages, modelRuntime, {
+      abortSignal: options?.abortSignal,
+    });
+    assert(response, 'empty response');
+    const jsonContent = adapter.jsonParser(response.content, {
+      source: options?.jsonParserSource ?? 'generic-object',
+    });
+    if (typeof jsonContent !== 'object') {
+      throw new AIResponseParseError(
+        `failed to parse json response from model (${modelConfig.modelName}): ${response.content}`,
+        response.content,
+        response.usage,
+      );
+    }
+    return {
+      content: jsonContent as T,
+      contentString: response.content,
+      usage: response.usage,
+      reasoning_content: response.reasoning_content,
+    };
+  }
+
+  // Multi-sample path: ask the backend for n completions + (optionally) logprobs.
+  const samples = await callAISamples(messages, modelRuntime, {
+    n: options?.n ?? 1,
+    temperature: options?.temperature,
+    logprobs: options?.logprobs,
+    topLogprobs: options?.topLogprobs,
     abortSignal: options?.abortSignal,
   });
-  assert(response, 'empty response');
-  const jsonContent = adapter.jsonParser(response.content, {
-    source: options?.jsonParserSource ?? 'generic-object',
-  });
-  if (typeof jsonContent !== 'object') {
+
+  const parsedSamples: Array<{
+    content: T;
+    contentString: string;
+    avgLogprob?: number;
+  }> = [];
+  for (const sample of samples.rawSamples) {
+    const parsed = adapter.jsonParser(sample.content, {
+      source: options?.jsonParserSource ?? 'generic-object',
+    });
+    if (typeof parsed !== 'object' || parsed === null) {
+      // Skip unparseable samples rather than failing the whole batch.
+      // UI-Zoomer explicitly throws when ALL samples fail to parse.
+      continue;
+    }
+    parsedSamples.push({
+      content: parsed as T,
+      contentString: sample.content,
+      avgLogprob: sample.avgLogprob,
+    });
+  }
+
+  if (parsedSamples.length === 0) {
     throw new AIResponseParseError(
-      `failed to parse json response from model (${modelConfig.modelName}): ${response.content}`,
-      response.content,
-      response.usage,
+      `failed to parse any sample from multi-sample model response (${modelConfig.modelName})`,
+      samples.rawSamples.map((s) => s.content).join('\n---\n'),
+      samples.usage,
     );
   }
+
   return {
-    content: jsonContent as T,
-    contentString: response.content,
-    usage: response.usage,
-    reasoning_content: response.reasoning_content,
+    content: parsedSamples[0].content,
+    contentString: parsedSamples[0].contentString,
+    usage: samples.usage,
+    reasoning_content: samples.reasoning_content,
+    samples: parsedSamples,
   };
+}
+
+/**
+ * Internal helper for multi-sample / logprob-bearing completion calls.
+ * Bypasses the streaming-aware `callAI` because the multi-sample path is
+ * always non-streaming and needs raw `choices[]` access.
+ */
+async function callAISamples(
+  messages: ChatCompletionMessageParam[],
+  modelRuntime: ModelRuntime,
+  options: {
+    n: number;
+    temperature?: number;
+    logprobs?: boolean;
+    topLogprobs?: number;
+    abortSignal?: AbortSignal;
+  },
+): Promise<{
+  rawSamples: Array<{ content: string; avgLogprob?: number }>;
+  usage?: AIUsageInfo;
+  reasoning_content?: string;
+}> {
+  const { config: modelConfig, adapter } = modelRuntime;
+
+  if (isCodexAppServerProvider(modelConfig.openaiBaseURL)) {
+    throw new Error(
+      'multi-sample sampling is not supported with the codex-app-server provider',
+    );
+  }
+
+  const { completion, modelName, modelDescription, modelFamily } =
+    await createChatClient({ modelConfig });
+  const effectiveTimeoutMs = resolveEffectiveTimeoutMs(modelConfig);
+  const extraBody = modelConfig.extraBody;
+
+  const chatCompletionInput = {
+    intent: modelConfig.intent,
+    userConfig: {
+      temperature: options.temperature ?? modelConfig.temperature,
+      reasoningEnabled: modelConfig.reasoningEnabled,
+      reasoningEffort: modelConfig.reasoningEffort,
+      reasoningBudget: modelConfig.reasoningBudget,
+    },
+    requiresOriginalImageDetail: false,
+  };
+  const { config: adapterChatCompletionParams } =
+    adapter.chatCompletion.buildChatCompletionParams(chatCompletionInput);
+  const requestConfig = {
+    ...adapterChatCompletionParams,
+    ...(extraBody ?? {}),
+    ...(options.temperature !== undefined
+      ? { temperature: options.temperature }
+      : {}),
+    n: options.n,
+    ...(options.logprobs
+      ? {
+          logprobs: true,
+          top_logprobs: options.topLogprobs ?? 5,
+        }
+      : {}),
+  };
+
+  const retryCount = modelConfig.retryCount ?? 1;
+  const retryInterval = modelConfig.retryInterval ?? 2000;
+  const maxAttempts = retryCount + 1;
+
+  let lastError: Error | undefined;
+  let finalResult: any;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const { signal: attemptSignal, cleanup } = buildRequestAbortSignal(
+      effectiveTimeoutMs,
+      options.abortSignal,
+    );
+    try {
+      finalResult = await completion.create(
+        {
+          model: modelName,
+          messages,
+          ...requestConfig,
+          stream: false,
+        } as any,
+        { signal: attemptSignal },
+      );
+      break;
+    } catch (error) {
+      lastError = error as Error;
+      if (options.abortSignal?.aborted) break;
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, retryInterval));
+      }
+    } finally {
+      cleanup();
+    }
+  }
+
+  if (!finalResult) {
+    throw (
+      lastError ??
+      new Error(
+        `failed to call ${modelName} for multi-sample: no result after ${maxAttempts} attempts`,
+      )
+    );
+  }
+
+  const choices = finalResult.choices;
+  assert(
+    Array.isArray(choices) && choices.length > 0,
+    `multi-sample response had no choices: ${JSON.stringify(finalResult)}`,
+  );
+
+  const rawSamples: Array<{ content: string; avgLogprob?: number }> = [];
+  let reasoning_content: string | undefined;
+  for (const choice of choices) {
+    const content = choice?.message?.content ?? '';
+    const reasoningFromChoice =
+      (choice?.message as any)?.reasoning_content || '';
+    if (reasoningFromChoice && !reasoning_content) {
+      reasoning_content = reasoningFromChoice;
+    }
+    let avgLogprob: number | undefined;
+    const tokenLogprobs = choice?.logprobs?.content;
+    if (Array.isArray(tokenLogprobs) && tokenLogprobs.length > 0) {
+      let sum = 0;
+      let n = 0;
+      for (const t of tokenLogprobs) {
+        if (typeof t?.logprob === 'number') {
+          sum += t.logprob;
+          n += 1;
+        }
+      }
+      if (n > 0) avgLogprob = sum / n;
+    }
+    rawSamples.push({ content, avgLogprob });
+  }
+
+  const cachedInputTokens = (
+    finalResult.usage as
+      | { prompt_tokens_details?: { cached_tokens?: number } }
+      | undefined
+  )?.prompt_tokens_details?.cached_tokens;
+  const usage: AIUsageInfo | undefined = finalResult.usage
+    ? {
+        ...finalResult.usage,
+        prompt_tokens: finalResult.usage.prompt_tokens ?? 0,
+        completion_tokens: finalResult.usage.completion_tokens ?? 0,
+        total_tokens: finalResult.usage.total_tokens ?? 0,
+        cached_input: cachedInputTokens ?? 0,
+        time_cost: 0,
+        model_name: modelName,
+        model_description: modelDescription,
+        slot: modelConfig.slot,
+        intent: undefined,
+        request_id: finalResult._request_id ?? undefined,
+      }
+    : undefined;
+
+  return { rawSamples, usage, reasoning_content };
 }
 
 function resolveCompatibleModelRuntime(
