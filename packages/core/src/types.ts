@@ -177,6 +177,29 @@ export interface ServiceTaskInfo {
   searchAreaRawResponse?: string;
   searchAreaUsage?: AIUsageInfo;
   reasoning_content?: string;
+  /**
+   * Trace of a test-time-compute zoom strategy applied during this locate.
+   * Undefined when the strategy is 'off' (the default).
+   *
+   * Mirrors {@link ZoomTrace} from `@/ai-model/inspect-zoom`. Defined
+   * structurally here to avoid a type-level circular import.
+   */
+  zoomTrace?: {
+    strategy: 'off' | 'zoomclick' | 'uizoomer' | 'auto';
+    attempts: number;
+    gatingScore?: number;
+    usedZoom: boolean;
+    cropRects?: Array<{
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+      depth: number;
+      scaledWidth: number;
+      scaledHeight: number;
+    }>;
+    warning?: string;
+  };
 }
 
 export interface DumpMeta {

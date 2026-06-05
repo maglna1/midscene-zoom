@@ -5,6 +5,7 @@ import {
   AiLocateSection,
   buildSearchAreaConfig,
 } from '@/ai-model/inspect';
+import { AiLocateElementWithZoom } from '@/ai-model/inspect-zoom';
 import type { ModelRuntime } from '@/ai-model/models';
 import { elementDescriberInstruction } from '@/ai-model/prompt/describe';
 import {
@@ -108,14 +109,21 @@ export default class Service {
     });
 
     const startTime = Date.now();
-    const { parseResult, rect, rawResponse, usage, reasoning_content } =
-      await AiLocateElement({
-        context,
-        targetElementDescription: queryPrompt,
-        searchConfig: searchArea.config,
-        modelRuntime,
-        abortSignal,
-      });
+    const locateResult = await AiLocateElementWithZoom({
+      context,
+      targetElementDescription: queryPrompt,
+      searchConfig: searchArea.config,
+      modelRuntime,
+      abortSignal,
+    });
+    const {
+      parseResult,
+      rect,
+      rawResponse,
+      usage,
+      reasoning_content,
+      zoomTrace,
+    } = locateResult;
 
     const timeCost = Date.now() - startTime;
     const taskInfo: ServiceTaskInfo = {
@@ -128,6 +136,7 @@ export default class Service {
       searchAreaRawResponse: searchArea.trace.rawResponse,
       searchAreaUsage: searchArea.trace.usage,
       reasoning_content,
+      ...(zoomTrace && zoomTrace.strategy !== 'off' ? { zoomTrace } : {}),
     };
 
     let errorLog: string | undefined;
