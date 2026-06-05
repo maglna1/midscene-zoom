@@ -31,6 +31,18 @@ export {
   AiJudgeOrderSensitive,
 } from './inspect';
 
+export {
+  AiLocateElementWithZoom,
+  resolveZoomStrategy,
+  type ZoomTrace,
+  type ZoomLocateResult,
+  type ZoomClickConfig,
+  type UiZoomerConfig,
+  type AiLocateElementWithZoomOptions,
+  ZOOM_CLICK_DEFAULTS,
+  UI_ZOOMER_DEFAULTS,
+} from './inspect-zoom';
+
 export { plan } from './llm-planning';
 export {
   ConversationHistory,
