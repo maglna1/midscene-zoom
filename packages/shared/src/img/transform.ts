@@ -7,6 +7,7 @@ import type { PhotonImage as PhotonImageType } from '@silvia-odwyer/photon-node'
 import { getDebug } from '../logger';
 import type { Rect } from '../types';
 import { ifInNode } from '../utils';
+import { imageInfoOfBase64 } from './info';
 import getPhoton from './get-photon';
 import getSharp from './get-sharp';
 
@@ -321,6 +322,83 @@ export async function cropByRect(
   } finally {
     cropped.free();
   }
+}
+
+/**
+ * Crop a square region centered on a point, optionally upscaling the result.
+ *
+ * The crop rect is clipped to the source image bounds, so callers can pass a
+ * center near the edges without overflowing. If `scale` is provided, the
+ * cropped image is also upscaled (useful for feeding small targets to VLMs).
+ *
+ * @param imageBase64 - Source image (jpeg/png) as a base64 data URL.
+ * @param center - Center point of the crop in the source image's pixel space.
+ * @param size - Side length of the square crop in source pixels.
+ * @param scale - Optional upscale factor applied after cropping.
+ * @returns The cropped (and optionally upscaled) image plus the actual rect
+ *          in source coordinates that was used (after clipping).
+ */
+export async function cropByCenter(
+  imageBase64: string,
+  center: { x: number; y: number },
+  size: number,
+  scale?: number,
+): Promise<{
+  rect: Rect;
+  width: number;
+  height: number;
+  imageBase64: string;
+}> {
+  assert(
+    Number.isFinite(size) && size > 0,
+    `cropByCenter: size must be a positive number, got ${size}`,
+  );
+  const half = size / 2;
+  let left = center.x - half;
+  let top = center.y - half;
+  let width = size;
+  let height = size;
+
+  // Clip the rectangle to the actual image bounds so callers can pass
+  // centers near edges without producing an off-canvas crop.
+  const { width: imgW, height: imgH } = await imageInfoOfBase64(imageBase64);
+  if (left < 0) {
+    width += left; // subtract abs(left)
+    left = 0;
+  }
+  if (top < 0) {
+    height += top;
+    top = 0;
+  }
+  if (left + width > imgW) {
+    width = imgW - left;
+  }
+  if (top + height > imgH) {
+    height = imgH - top;
+  }
+  assert(
+    width > 0 && height > 0,
+    `cropByCenter: crop rect collapsed to zero size (center=${center.x},${center.y}, size=${size}, image=${imgW}x${imgH})`,
+  );
+
+  const cropped = await cropByRect(imageBase64, {
+    left,
+    top,
+    width,
+    height,
+  });
+
+  if (!scale || scale === 1) {
+    return { rect: { left, top, width, height }, ...cropped };
+  }
+
+  const scaled = await scaleImage(cropped.imageBase64, scale);
+  return {
+    rect: { left, top, width, height },
+    width: scaled.width,
+    height: scaled.height,
+    imageBase64: scaled.imageBase64,
+  };
 }
 
 export async function photonToBase64(
