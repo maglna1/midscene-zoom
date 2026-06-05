@@ -6,6 +6,7 @@ import {
 } from './constants';
 import {
   type IModelConfig,
+  type IZoomConfig,
   MIDSCENE_MODEL_FAMILY,
   MIDSCENE_OPENAI_HTTP_PROXY,
   MIDSCENE_OPENAI_INIT_CONFIG_JSON,
@@ -20,7 +21,9 @@ import {
   OPENAI_BASE_URL,
   type TIntent,
   type TModelFamily,
+  TZoomStrategy,
   UITarsModelVersion,
+  ZOOM_STRATEGY_VALUES,
 } from './types';
 
 import { getDebug } from '../logger';
@@ -181,6 +184,19 @@ const parseTemperature = (rawValue: string | undefined): number | undefined => {
   return Number.isFinite(temperature) ? temperature : undefined;
 };
 
+const parseZoomStrategy = (
+  rawValue: string | undefined,
+): TZoomStrategy | undefined => {
+  if (rawValue === undefined || rawValue === '') return undefined;
+  const value = rawValue.trim().toLowerCase() as TZoomStrategy;
+  if (!ZOOM_STRATEGY_VALUES.includes(value)) {
+    throw new Error(
+      `Invalid MIDSCENE_ZOOM_STRATEGY value: ${rawValue}. Expected one of: ${ZOOM_STRATEGY_VALUES.join(', ')}.`,
+    );
+  }
+  return value;
+};
+
 /**
  * Parse OpenAI SDK config
  */
@@ -287,6 +303,11 @@ export const parseOpenaiSdkConfig = ({
       const num = Number(val);
       return Number.isFinite(num) ? num : undefined;
     })(),
+    zoomStrategy: parseZoomStrategy(provider[keys.zoomStrategy]),
+    zoomConfig: parseJson(
+      keys.zoomConfig,
+      provider[keys.zoomConfig],
+    ) as IZoomConfig | undefined,
   };
 };
 

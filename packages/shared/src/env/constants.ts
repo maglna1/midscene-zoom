@@ -47,6 +47,8 @@ import {
   MIDSCENE_PLANNING_MODEL_SOCKS_PROXY,
   MIDSCENE_PLANNING_MODEL_TEMPERATURE,
   MIDSCENE_PLANNING_MODEL_TIMEOUT,
+  MIDSCENE_ZOOM_CONFIG_JSON,
+  MIDSCENE_ZOOM_STRATEGY,
   OPENAI_API_KEY,
   OPENAI_BASE_URL,
 } from './types';
@@ -85,6 +87,12 @@ interface IModelConfigKeys {
   reasoningEffort: string;
   reasoningEnabled: string;
   reasoningBudget: string;
+  /**
+   * Test-time-compute zoom strategy + config. Same env var across intents
+   * because zoom is a per-locate concern, not per-intent.
+   */
+  zoomStrategy: string;
+  zoomConfig: string;
 }
 
 export const INSIGHT_MODEL_CONFIG_KEYS: IModelConfigKeys = {
@@ -121,6 +129,8 @@ export const INSIGHT_MODEL_CONFIG_KEYS: IModelConfigKeys = {
   reasoningEffort: MIDSCENE_INSIGHT_MODEL_REASONING_EFFORT,
   reasoningEnabled: MIDSCENE_INSIGHT_MODEL_REASONING_ENABLED,
   reasoningBudget: MIDSCENE_INSIGHT_MODEL_REASONING_BUDGET,
+  zoomStrategy: MIDSCENE_ZOOM_STRATEGY,
+  zoomConfig: MIDSCENE_ZOOM_CONFIG_JSON,
 } as const;
 
 export const PLANNING_MODEL_CONFIG_KEYS: IModelConfigKeys = {
@@ -157,6 +167,8 @@ export const PLANNING_MODEL_CONFIG_KEYS: IModelConfigKeys = {
   reasoningEffort: MIDSCENE_PLANNING_MODEL_REASONING_EFFORT,
   reasoningEnabled: MIDSCENE_PLANNING_MODEL_REASONING_ENABLED,
   reasoningBudget: MIDSCENE_PLANNING_MODEL_REASONING_BUDGET,
+  zoomStrategy: MIDSCENE_ZOOM_STRATEGY,
+  zoomConfig: MIDSCENE_ZOOM_CONFIG_JSON,
 } as const;
 
 // modelConfig return default
@@ -194,6 +206,8 @@ export const DEFAULT_MODEL_CONFIG_KEYS: IModelConfigKeys = {
   reasoningEffort: MIDSCENE_MODEL_REASONING_EFFORT,
   reasoningEnabled: MIDSCENE_MODEL_REASONING_ENABLED,
   reasoningBudget: MIDSCENE_MODEL_REASONING_BUDGET,
+  zoomStrategy: MIDSCENE_ZOOM_STRATEGY,
+  zoomConfig: MIDSCENE_ZOOM_CONFIG_JSON,
 } as const;
 
 // read from process.env
@@ -231,4 +245,6 @@ export const DEFAULT_MODEL_CONFIG_KEYS_LEGACY: IModelConfigKeys = {
   reasoningEffort: MIDSCENE_MODEL_REASONING_EFFORT,
   reasoningEnabled: MIDSCENE_MODEL_REASONING_ENABLED,
   reasoningBudget: MIDSCENE_MODEL_REASONING_BUDGET,
+  zoomStrategy: MIDSCENE_ZOOM_STRATEGY,
+  zoomConfig: MIDSCENE_ZOOM_CONFIG_JSON,
 } as const;

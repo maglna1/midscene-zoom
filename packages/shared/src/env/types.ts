@@ -79,6 +79,10 @@ export const MIDSCENE_REPORT_QUIET = 'MIDSCENE_REPORT_QUIET';
 
 export const MIDSCENE_PREFERRED_LANGUAGE = 'MIDSCENE_PREFERRED_LANGUAGE';
 
+// Test-time-compute zoom strategies for grounding (see packages/core/src/ai-model/inspect-zoom.ts)
+export const MIDSCENE_ZOOM_STRATEGY = 'MIDSCENE_ZOOM_STRATEGY';
+export const MIDSCENE_ZOOM_CONFIG_JSON = 'MIDSCENE_ZOOM_CONFIG_JSON';
+
 export const MIDSCENE_CACHE_MAX_FILENAME_LENGTH =
   'MIDSCENE_CACHE_MAX_FILENAME_LENGTH';
 
@@ -185,6 +189,7 @@ export const STRING_ENV_KEYS = [
   MIDSCENE_IOS_SIMULATOR_UDID,
   MIDSCENE_REPORT_TAG_NAME,
   MIDSCENE_PREFERRED_LANGUAGE,
+  MIDSCENE_ZOOM_STRATEGY,
   MATCH_BY_POSITION,
   MIDSCENE_MCP_CHROME_PATH,
   DOCKER_CONTAINER,
@@ -228,6 +233,8 @@ export const MODEL_ENV_KEYS = [
   MIDSCENE_USE_DOUBAO_VISION,
   MIDSCENE_USE_GEMINI,
   MIDSCENE_USE_VL_MODEL,
+  MIDSCENE_ZOOM_STRATEGY,
+  MIDSCENE_ZOOM_CONFIG_JSON,
   // model default legacy
   OPENAI_API_KEY,
   OPENAI_BASE_URL,
@@ -449,6 +456,46 @@ export type CreateOpenAIClientFn = (
   options: Record<string, unknown>,
 ) => Promise<any>; // OpenAI instance, but typed as `any` to avoid dependency
 
+/**
+ * Test-time-compute zoom strategy used by the grounding flow.
+ *
+ * - 'off' (default): no zoom, single-shot locate (existing behavior).
+ * - 'zoomclick': ZoomClick algorithm — pre-zoom via full-image + patch grid, then
+ *   iteratively crop and refine at the predicted center.
+ * - 'uizoomer': UI-Zoomer algorithm — k-sample with temperature + logprobs, then
+ *   adaptive Gaussian crop on disagreement. Requires the backend to support
+ *   `n>1` and `logprobs=true`.
+ * - 'auto': pick automatically based on model family and backend capability
+ *   (currently prefers zoomclick because it has no logprobs dependency).
+ */
+export type TZoomStrategy = 'off' | 'zoomclick' | 'uizoomer' | 'auto';
+
+export const ZOOM_STRATEGY_VALUES: TZoomStrategy[] = [
+  'off',
+  'zoomclick',
+  'uizoomer',
+  'auto',
+];
+
+/**
+ * Tunable knobs for the zoom strategies. All fields are optional; missing
+ * fields fall back to algorithm-specific defaults (see `inspect-zoom.ts`).
+ */
+export interface IZoomConfig {
+  // UI-Zoomer
+  numSamples?: number;
+  gatingThreshold?: number;
+  sigmaScale?: number;
+  minCropSize?: number;
+  // ZoomClick
+  inDepth?: number;
+  inRatio?: number;
+  patchSize?: number;
+  prezoomPxThresh?: number;
+  // shared
+  scale?: number;
+}
+
 export interface IModelConfig {
   /**
    * proxy
@@ -506,6 +553,17 @@ export interface IModelConfig {
    * Passed through to model-family-specific parameters (e.g., thinking_budget for qwen).
    */
   reasoningBudget?: number;
+  /**
+   * Test-time-compute zoom strategy applied during grounding.
+   * See {@link TZoomStrategy}. Defaults to 'off' which preserves the
+   * pre-existing single-shot locate behavior.
+   */
+  zoomStrategy?: TZoomStrategy;
+  /**
+   * Tunable knobs for the selected zoom strategy.
+   * See {@link IZoomConfig}.
+   */
+  zoomConfig?: IZoomConfig;
   /**
    * Model family - unified model configuration
    * Maps directly to model families like 'qwen2.5-vl', 'qwen3-vl', 'doubao-vision', 'doubao-seed', etc.
