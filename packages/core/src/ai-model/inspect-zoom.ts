@@ -5,7 +5,10 @@ import { getDebug } from '@midscene/shared/logger';
 import { assert } from '@midscene/shared/utils';
 import type { LocateResultElement } from '@midscene/shared/types';
 import type { IModelConfig, TZoomStrategy } from '@midscene/shared/env';
-import { globalConfigManager } from '@midscene/shared/env';
+import {
+  MIDSCENE_ZOOM_STRATEGY,
+  globalConfigManager,
+} from '@midscene/shared/env';
 import { AiLocateElement, extraTextFromUserPrompt, promptsToChatParam } from './inspect';
 import { callAIWithObjectResponse } from './service-caller/index';
 import type { ModelRuntime } from './models';
@@ -799,7 +802,7 @@ export function resolveZoomStrategy(
 ): TZoomStrategy {
   if (opts.zoomStrategy) return opts.zoomStrategy;
   if (modelConfig.zoomStrategy) return modelConfig.zoomStrategy;
-  const env = globalConfigManager.getEnvConfig()?.MIDSCENE_ZOOM_STRATEGY;
+  const env = globalConfigManager.getEnvConfigValue(MIDSCENE_ZOOM_STRATEGY);
   if (env) return env as TZoomStrategy;
   return 'off';
 }
