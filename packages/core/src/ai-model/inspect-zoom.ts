@@ -1,28 +1,36 @@
 import type { AIUsageInfo, Rect, UIContext } from '@/types';
-import { generateElementByRect } from '@midscene/shared/extractor';
-import { cropByCenter, cropByRect } from '@midscene/shared/img';
-import { getDebug } from '@midscene/shared/logger';
-import { assert } from '@midscene/shared/utils';
-import type { LocateResultElement } from '@midscene/shared/types';
+import type { AIElementLocateResponse } from '@/types';
 import type { IModelConfig, TZoomStrategy } from '@midscene/shared/env';
 import {
   MIDSCENE_ZOOM_STRATEGY,
   globalConfigManager,
 } from '@midscene/shared/env';
-import { AiLocateElement, extraTextFromUserPrompt, promptsToChatParam } from './inspect';
-import { callAIWithObjectResponse } from './service-caller/index';
+import { generateElementByRect } from '@midscene/shared/extractor';
+import { cropByCenter, cropByRect } from '@midscene/shared/img';
+import { getDebug } from '@midscene/shared/logger';
+import type { LocateResultElement } from '@midscene/shared/types';
+import { assert } from '@midscene/shared/utils';
+import type { TUserPrompt } from '../common';
+import {
+  AiLocateElement,
+  extraTextFromUserPrompt,
+  promptsToChatParam,
+} from './inspect';
+import type { InspectAIArgs } from './inspect';
 import type { ModelRuntime } from './models';
-import type { LocateOptions, LocateResult, SearchAreaConfig } from './workflows/inspect/types';
-import { prepareModelImage } from './workflows/image-preprocess';
-import { pixelBboxToRect } from './workflows/inspect/locate-result-rect';
 import {
   findElementPrompt,
   systemPromptToLocateElement,
 } from './prompt/llm-locator';
-import type { TUserPrompt } from '../common';
-import type { InspectAIArgs } from './inspect';
-import type { AIElementLocateResponse } from '@/types';
+import { callAIWithObjectResponse } from './service-caller/index';
 import type { PixelBbox } from './shared/model-locate-result';
+import { prepareModelImage } from './workflows/image-preprocess';
+import { pixelBboxToRect } from './workflows/inspect/locate-result-rect';
+import type {
+  LocateOptions,
+  LocateResult,
+  SearchAreaConfig,
+} from './workflows/inspect/types';
 
 const debugZoom = getDebug('ai:zoom');
 
@@ -152,7 +160,8 @@ export function voteBbox(
   // 对每个采样，统计与之「兼容」（IoU > 阈值）的其他采样数量。
   // 得票最多的采样胜出（票数相同则按置信度决断）。置信度定义为
   // 胜出组内 exp(avgLogprob) 的平均值。
-  const groups: Array<{ leader: number; members: number[]; confSum: number }> = [];
+  const groups: Array<{ leader: number; members: number[]; confSum: number }> =
+    [];
   const seen = new Array(samples.length).fill(false);
   for (let i = 0; i < samples.length; i++) {
     if (seen[i]) continue;
@@ -238,12 +247,28 @@ export function gaussianCropBox(
   // 步骤 2：过滤后中心的 inter-方差。
   const meanX = mean(keptCenters.map((c) => c.x));
   const meanY = mean(keptCenters.map((c) => c.y));
-  const varInterX = keptCenters.length > 1 ? variance(keptCenters.map((c) => c.x), meanX) : 0;
-  const varInterY = keptCenters.length > 1 ? variance(keptCenters.map((c) => c.y), meanY) : 0;
+  const varInterX =
+    keptCenters.length > 1
+      ? variance(
+          keptCenters.map((c) => c.x),
+          meanX,
+        )
+      : 0;
+  const varInterY =
+    keptCenters.length > 1
+      ? variance(
+          keptCenters.map((c) => c.y),
+          meanY,
+        )
+      : 0;
 
   // 步骤 3：尺寸的 intra-方差。
-  const intraXList = keptSamples.map((s) => Math.max(1, s.bbox[2] - s.bbox[0] + 1) / 4);
-  const intraYList = keptSamples.map((s) => Math.max(1, s.bbox[3] - s.bbox[1] + 1) / 4);
+  const intraXList = keptSamples.map(
+    (s) => Math.max(1, s.bbox[2] - s.bbox[0] + 1) / 4,
+  );
+  const intraYList = keptSamples.map(
+    (s) => Math.max(1, s.bbox[3] - s.bbox[1] + 1) / 4,
+  );
   const varIntraX = mean(intraXList.map((v) => v * v));
   const varIntraY = mean(intraYList.map((v) => v * v));
 
@@ -355,7 +380,10 @@ async function buildLocateMessages(options: {
 
   const sourceImage = context.screenshot.base64;
   assert(sourceImage, 'screenshot base64 is required');
-  assert(targetElementDescription, 'cannot find the target element description');
+  assert(
+    targetElementDescription,
+    'cannot find the target element description',
+  );
   const descriptionText = extraTextFromUserPrompt(targetElementDescription);
 
   const systemPrompt = systemPromptToLocateElement(
@@ -511,10 +539,7 @@ export async function runZoomClick(
   for (let depth = 1; depth <= cfg.inDepth; depth++) {
     if (!center) break;
     const shortSide = Math.min(context.shotSize.width, context.shotSize.height);
-    const side = Math.max(
-      cfg.minCropSize,
-      shortSide * Math.pow(cfg.inRatio, depth),
-    );
+    const side = Math.max(cfg.minCropSize, shortSide * cfg.inRatio ** depth);
 
     const crop = await cropByCenter(
       context.screenshot.base64,
@@ -584,7 +609,11 @@ export async function runZoomClick(
   // 第一次的直接调用没有 mapping，矩形本来就是原图坐标。
   // 总之 lastResult.rect 始终位于原图坐标系。
   const trace = makeTrace('zoomclick', attempts, true, cropRects);
-  return { ...lastResult, usage: usageAcc ?? lastResult.usage, zoomTrace: trace };
+  return {
+    ...lastResult,
+    usage: usageAcc ?? lastResult.usage,
+    zoomTrace: trace,
+  };
 }
 
 async function prezoomPatches(options: {
@@ -596,8 +625,13 @@ async function prezoomPatches(options: {
 }): Promise<
   Array<{ point: { x: number; y: number }; patch: Rect; usage?: AIUsageInfo }>
 > {
-  const { context, targetElementDescription, patchSize, modelRuntime, abortSignal } =
-    options;
+  const {
+    context,
+    targetElementDescription,
+    patchSize,
+    modelRuntime,
+    abortSignal,
+  } = options;
   const cellW = context.shotSize.width / patchSize;
   const cellH = context.shotSize.height / patchSize;
   const out: Array<{
@@ -638,7 +672,11 @@ async function prezoomPatches(options: {
         });
       } else if (res.usage) {
         // 即便 patch 没有给出结果，也要把它产生的 usage 计费。
-        out.push({ point: { x: NaN, y: NaN }, patch, usage: res.usage });
+        out.push({
+          point: { x: Number.NaN, y: Number.NaN },
+          patch,
+          usage: res.usage,
+        });
       }
     }
   }
@@ -692,14 +730,15 @@ export async function runUiZoomer(
       );
       samples.push({ bbox: pixelBbox, avgLogprob: s.avgLogprob });
     } catch (e) {
-      debugZoom('UI-Zoomer: skipping unparseable sample: %s', (e as Error).message);
+      debugZoom(
+        'UI-Zoomer: skipping unparseable sample: %s',
+        (e as Error).message,
+      );
     }
   }
 
   if (samples.length === 0) {
-    throw new Error(
-      'UI-Zoomer: no valid bbox could be parsed from any sample',
-    );
+    throw new Error('UI-Zoomer: no valid bbox could be parsed from any sample');
   }
 
   // ② 可靠性评分。
@@ -721,7 +760,14 @@ export async function runUiZoomer(
       rawResponse: JSON.stringify(rawSamples),
       usage: result.usage,
       reasoning_content: result.reasoning_content,
-      zoomTrace: makeTrace('uizoomer', samples.length, false, undefined, undefined, S),
+      zoomTrace: makeTrace(
+        'uizoomer',
+        samples.length,
+        false,
+        undefined,
+        undefined,
+        S,
+      ),
     };
   }
 
@@ -739,7 +785,11 @@ export async function runUiZoomer(
     height: cropBbox[3] - cropBbox[1] + 1,
   };
 
-  const { imageBase64, width: scaledW, height: scaledH } = await cropByCenter(
+  const {
+    imageBase64,
+    width: scaledW,
+    height: scaledH,
+  } = await cropByCenter(
     context.screenshot.base64,
     bboxCenter(cropBbox),
     cropRect.width,
@@ -781,7 +831,14 @@ export async function runUiZoomer(
   return {
     ...refined,
     usage: combinedUsage ?? refined.usage,
-    zoomTrace: makeTrace('uizoomer', samples.length + 1, true, cropRects, undefined, S),
+    zoomTrace: makeTrace(
+      'uizoomer',
+      samples.length + 1,
+      true,
+      cropRects,
+      undefined,
+      S,
+    ),
   };
 }
 
