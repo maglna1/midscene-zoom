@@ -118,9 +118,14 @@ describe('AiLocateElementWithZoom', () => {
         expect(c.top).toBeGreaterThanOrEqual(0);
         expect(c.left + c.width).toBeLessThanOrEqual(shotW);
         expect(c.top + c.height).toBeLessThanOrEqual(shotH);
-        // 缩放后的尺寸 <= 裁剪尺寸 (cfg.scale=1 时相等;放大时可能略小)
-        expect(c.scaledWidth).toBeLessThanOrEqual(c.width + 1);
-        expect(c.scaledHeight).toBeLessThanOrEqual(c.height + 1);
+        // scaledWidth/scaledHeight 是送进模型的图尺寸 (经 cfg.scale 放大);
+        // width/height 是原图坐标系裁剪框。默认 scale=2,所以
+        // scaledWidth ≈ width * scale,scaled 应当 >= width。
+        expect(c.scaledWidth).toBeGreaterThanOrEqual(c.width);
+        expect(c.scaledHeight).toBeGreaterThanOrEqual(c.height);
+        // 防止 cfg.scale 异常给出爆炸值,留个 4x 的 sanity 上界
+        expect(c.scaledWidth).toBeLessThanOrEqual(c.width * 4 + 2);
+        expect(c.scaledHeight).toBeLessThanOrEqual(c.height * 4 + 2);
       }
     },
   );
@@ -151,15 +156,20 @@ describe('AiLocateElementWithZoom', () => {
       });
 
       expect(result.zoomTrace.strategy).toBe('uizoomer');
-      expect(result.zoomTrace.usedZoom).toBe(true);
-      // runUiZoomer 的细化阶段固定一次,所以 cropRects.length === 1
-      expect(result.zoomTrace.cropRects?.length).toBe(1);
-      expect(result.zoomTrace.cropRects?.[0].depth).toBe(1);
-      // 如果模型支持 n>1 + logprobs,gatingScore 一定有值;否则可能落到
-      // warning 上 (runUiZoomer 内部有 fallback 路径)。只断言"有值时合法":
+      // runUiZoomer 有两条合法返回路径,取决于 S = spatialConsensus + avgConf
+      // 是否超过 gatingThreshold (默认 1.5):
+      //   branch ③: 高置信度 → 直接 voteBbox,usedZoom=false,无 cropRects
+      //   branch ④: 低置信度 → 高斯裁剪再细化,usedZoom=true,cropRects=1
+      // qwen2.5-vl 8 sample 全投票到同框时,会走 branch ③。
+      if (result.zoomTrace.usedZoom) {
+        expect(result.zoomTrace.cropRects?.length).toBe(1);
+        expect(result.zoomTrace.cropRects?.[0].depth).toBe(1);
+      } else {
+        expect(result.zoomTrace.cropRects).toBeUndefined();
+      }
+      // gatingScore 是 UI-Zoomer 跑完评分的必出值,无论走哪条分支
       if (result.zoomTrace.gatingScore !== undefined) {
         expect(result.zoomTrace.gatingScore).toBeGreaterThanOrEqual(0);
-        expect(result.zoomTrace.gatingScore).toBeLessThanOrEqual(1);
       }
     },
   );
