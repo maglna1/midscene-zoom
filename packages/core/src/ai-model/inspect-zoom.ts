@@ -280,32 +280,46 @@ export function gaussianCropBox(
   const radiusX = (sigmaScale * sigmaX) / shotSize.width;
   const radiusY = (sigmaScale * sigmaY) / shotSize.height;
 
-  // 步骤 6：以过滤后的中心为基准，在归一化 [0,1] 坐标内构造裁剪框。
-  // 先转换到图像坐标，再强制满足 minCropSize，最后夹到原图边界。
+  // 步骤 6：以过滤后的中心为基准，在原图像素坐标内构造裁剪框。
   let left = meanX - radiusX * shotSize.width;
   let top = meanY - radiusY * shotSize.height;
   let right = meanX + radiusX * shotSize.width;
   let bottom = meanY + radiusY * shotSize.height;
 
-  // 强制保证裁剪尺寸至少为指定像素值。
-  const w = right - left;
-  const h = bottom - top;
-  if (w < minCropSize) {
-    const pad = (minCropSize - w) / 2;
-    left -= pad;
-    right += pad;
-  }
-  if (h < minCropSize) {
-    const pad = (minCropSize - h) / 2;
-    top -= pad;
-    bottom += pad;
-  }
-
-  // 步骤 7：夹到原图边界。
+  // 步骤 7：先夹到原图边界（裁剪只能落在图像内）。
   left = Math.max(0, left);
   top = Math.max(0, top);
   right = Math.min(shotSize.width, right);
   bottom = Math.min(shotSize.height, bottom);
+
+  // 步骤 8：裁剪后如果还不到 minCropSize，往"还有空间"的一边扩展。
+  // 这样能保证 minCropSize 在中心贴近边缘时仍被满足。
+  if (right - left < minCropSize) {
+    const needed = minCropSize - (right - left);
+    const roomRight = shotSize.width - right;
+    const roomLeft = left;
+    if (roomRight >= needed) {
+      right += needed;
+    } else if (roomLeft >= needed) {
+      left -= needed;
+    } else {
+      right += roomRight;
+      left -= needed - roomRight;
+    }
+  }
+  if (bottom - top < minCropSize) {
+    const needed = minCropSize - (bottom - top);
+    const roomBottom = shotSize.height - bottom;
+    const roomTop = top;
+    if (roomBottom >= needed) {
+      bottom += needed;
+    } else if (roomTop >= needed) {
+      top -= needed;
+    } else {
+      bottom += roomBottom;
+      top -= needed - roomBottom;
+    }
+  }
 
   return [
     Math.round(left),
