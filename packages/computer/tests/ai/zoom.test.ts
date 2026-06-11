@@ -137,8 +137,31 @@ describe('ComputerAgent with zoom', () => {
 
     try {
       await agent.aiLocate('any visible text on the screen');
-    } catch {
-      // 同上
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.log(
+        '[zoom-diag off] aiLocate threw:',
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+
+    // 诊断:lastExecDump 实际是什么 —— 是 onDumpUpdate 没触发,
+    // 还是触发了但 task 不叫 locate?贴出来直接看。
+    // eslint-disable-next-line no-console
+    console.log(
+      '[zoom-diag off] lastExecDump =',
+      lastExecDump ? `tasks=${lastExecDump.tasks.length}` : 'null',
+    );
+    if (lastExecDump) {
+      for (const t of lastExecDump.tasks) {
+        // eslint-disable-next-line no-console
+        console.log(
+          '[zoom-diag off]   task:',
+          t.dump?.type,
+          '| taskInfo keys:',
+          t.dump?.taskInfo ? Object.keys(t.dump.taskInfo) : 'none',
+        );
+      }
     }
 
     const tasks = lastExecDump?.tasks ?? [];
