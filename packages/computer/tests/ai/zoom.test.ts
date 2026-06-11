@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { MIDSCENE_ZOOM_STRATEGY } from '@midscene/shared/env';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComputerAgent, ComputerDevice } from '../../src';
 
 vi.setConfig({ testTimeout: 180 * 1000 });
@@ -9,10 +10,19 @@ vi.setConfig({ testTimeout: 180 * 1000 });
  * 链:ComputerAgent.aiLocate → task-builder → Service.locate
  *   → AiLocateElementWithZoom(...)
  *
- * 通过 modelConfig.zoomStrategy 注入策略,在 dump.taskInfo.zoomTrace
- * 验证 (a) 开关真的透传到了 service 层 (b) AiLocateElementWithZoom
- * 真的跑了,而不是 fallback 回 AiLocateElement (off 路径)。
+ * 用 process.env.MIDSCENE_ZOOM_STRATEGY 注入策略,在
+ * dump.taskInfo.zoomTrace 验证 (a) 开关真的透传到了 service 层
+ * (b) AiLocateElementWithZoom 真的跑了,而不是 fallback 回
+ * AiLocateElement (off 路径)。
  *
+ * 注意:不能用 modelConfig.zoomStrategy 注入 —— agent 的
+ * ModelConfigManager 在收到 modelConfig 时会进入 isolated mode,
+ * 整个替换 env 的模型配置(MIDSCENE_MODEL_BASE_URL 等丢失),
+ * LLM 立刻报错(参见 packages/shared/src/env/model-config-manager.ts:39-40)。
+ * env 路径走 globalModelConfigManager.getAllEnvConfig(),与 user
+ * 正常使用时一致,不会踩这个坑。
+ *
+ * onDumpUpdate 是 setter,不是方法调用 —— agent.onDumpUpdate = (str, dump) => {}。
  * 故意不 import @midscene/core 里的 IExecutionDump / ExecutionDump —
  * 它们的 type re-export 在 project references 下解析不到,所以下面
  * 直接用 any 捕获 dump 引用,断言时再 narrowing。测试要验的是运行时
@@ -41,16 +51,32 @@ interface ExecutionDumpShape {
   tasks: ExecutionTaskShape[];
 }
 
+const ZOOM_ENV_KEY = MIDSCENE_ZOOM_STRATEGY;
+
 describe('ComputerAgent with zoom', () => {
-  it('modelConfig.zoomStrategy flows into taskInfo.zoomTrace on aiLocate', async () => {
+  let savedZoomEnv: string | undefined;
+
+  beforeEach(() => {
+    savedZoomEnv = process.env[ZOOM_ENV_KEY];
+  });
+
+  afterEach(() => {
+    // 还原 env,避免污染后续测试 / 进程
+    if (savedZoomEnv === undefined) {
+      delete process.env[ZOOM_ENV_KEY];
+    } else {
+      process.env[ZOOM_ENV_KEY] = savedZoomEnv;
+    }
+  });
+
+  it('MIDSCENE_ZOOM_STRATEGY=zoomclick propagates into taskInfo.zoomTrace on aiLocate', async () => {
+    // 走 env 注入,避免触发 ModelConfigManager 的 isolated mode
+    process.env[ZOOM_ENV_KEY] = 'zoomclick';
+
     const device = new ComputerDevice({});
-    const agent = new ComputerAgent(device, {
-      // TModelConfig = Record<string, string|number>,直接放进去
-      // 即可被 Service.locate 透传
-      modelConfig: {
-        zoomStrategy: 'zoomclick',
-      },
-    });
+    // 不传 modelConfig,让 agent 走 globalModelConfigManager,
+    // 保留用户 .env 里的 MIDSCENE_MODEL_BASE_URL / API_KEY
+    const agent = new ComputerAgent(device, {});
 
     let lastExecDump: ExecutionDumpShape | null = null;
     agent.onDumpUpdate = (_dumpStr: string, execDump: unknown) => {
@@ -93,10 +119,12 @@ describe('ComputerAgent with zoom', () => {
     expect(zoomTrace?.attempts).toBeGreaterThanOrEqual(1);
   }, 180_000);
 
-  it("default (no zoomStrategy in modelConfig) stays at 'off'", async () => {
-    // 反向断言:不传 zoomStrategy 时,dump.taskInfo.zoomTrace
-    // 应当是 undefined(对应 service/index.ts 那行
+  it("default (no MIDSCENE_ZOOM_STRATEGY) stays at 'off'", async () => {
+    // 反向断言:清掉 env 后,dump.taskInfo.zoomTrace 应当是 undefined
+    // (对应 service/index.ts:139 那行
     // `zoomTrace && zoomTrace.strategy !== 'off' ? { zoomTrace } : {}`)。
+    delete process.env[ZOOM_ENV_KEY];
+
     const device = new ComputerDevice({});
     const agent = new ComputerAgent(device, {});
 
