@@ -1,22 +1,24 @@
 import {
+  type BboxSample,
   gaussianCropBox,
   iou,
   rectCenter,
   resolveZoomStrategy,
   spatialConsensus,
   voteBbox,
-  type BboxSample,
 } from '@/ai-model/inspect-zoom';
 import type { IModelConfig } from '@midscene/shared/env';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@midscene/shared/env', async (importOriginal) => {
-  const actual =
-    (await importOriginal()) as typeof import('@midscene/shared/env');
+  const actual = (await importOriginal()) as typeof import(
+    '@midscene/shared/env',
+  );
   return {
     ...actual,
     globalConfigManager: {
-      getEnvConfig: vi.fn(() => undefined),
+      ...actual.globalConfigManager,
+      getEnvConfigValue: vi.fn(() => undefined),
     },
   };
 });
@@ -59,15 +61,18 @@ describe('spatialConsensus', () => {
     expect(spatialConsensus([[0, 0, 9, 9]])).toBe(1);
   });
 
-  it('returns the mean pairwise IoU', () => {
+  it('returns the mean pairwise IoU over off-diagonal pairs', () => {
     const boxes = [
       [0, 0, 9, 9],
       [0, 0, 9, 9],
       [100, 100, 109, 109],
     ] as const;
-    // pairwise: (A,A)=1, (A,C)=0, (A,A)=1, (C,A)=0, (C,C)=1, (A,C)=0  (skipping i==j)
-    // (A,A)*2 + (C,C)*1 + 0*3 = 3 / 6 = 0.5
-    expect(spatialConsensus([...boxes])).toBeCloseTo(0.5, 4);
+    // 3x3 grid skipping i==j → 6 off-diagonal pairs:
+    //   (0,1)=A,A=1  (0,2)=A,C=0
+    //   (1,0)=A,A=1  (1,2)=A,C=0
+    //   (2,0)=C,A=0  (2,1)=C,A=0
+    // sum = 2, mean = 2/6 ≈ 0.3333
+    expect(spatialConsensus([...boxes])).toBeCloseTo(2 / 6, 4);
   });
 });
 
@@ -158,10 +163,13 @@ describe('resolveZoomStrategy', () => {
       resolveZoomStrategy({ zoomStrategy: 'zoomclick' }, baseModelConfig),
     ).toBe('zoomclick');
     expect(
-      resolveZoomStrategy({}, {
-        ...baseModelConfig,
-        zoomStrategy: 'uizoomer',
-      }),
+      resolveZoomStrategy(
+        {},
+        {
+          ...baseModelConfig,
+          zoomStrategy: 'uizoomer',
+        },
+      ),
     ).toBe('uizoomer');
   });
 });
