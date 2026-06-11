@@ -10,10 +10,10 @@ import {
 import type { IModelConfig } from '@midscene/shared/env';
 import { describe, expect, it, vi } from 'vitest';
 
+type EnvModule = typeof import('@midscene/shared/env');
+
 vi.mock('@midscene/shared/env', async (importOriginal) => {
-  const actual = (await importOriginal()) as typeof import(
-    '@midscene/shared/env',
-  );
+  const actual = (await importOriginal()) as EnvModule;
   return {
     ...actual,
     globalConfigManager: {
