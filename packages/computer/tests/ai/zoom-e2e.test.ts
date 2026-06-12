@@ -25,7 +25,7 @@
 
 import { MIDSCENE_ZOOM_STRATEGY } from '@midscene/shared/env';
 import { globalModelConfigManager } from '@midscene/shared/env';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComputerAgent, ComputerDevice } from '../../src';
 
 // zoomclick 路径下要跑多次 LLM 调用,默认 5s vitest timeout 不够。
