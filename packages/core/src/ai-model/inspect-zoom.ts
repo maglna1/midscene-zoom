@@ -911,11 +911,39 @@ export async function AiLocateElementWithZoom(
     };
   }
 
-  if (strategy === 'zoomclick') {
-    return runZoomClick(options);
+  // Non-'off' 分支可能在算法层抛错（例如 runZoomClick 在 prezoom 阶段
+  // 全图 + 全部 patch 都没返回 bbox 时会 throw）。这里把它们收成
+  // parseResult.errors + zoomTrace.warning 的形式返回，让
+  // Service.locate 走原本的错误路径生成带 dump 的 ServiceError，保证
+  // task-builder 能把 taskInfo.zoomTrace 写回 task.log.dump。如果让
+  // 异常直接冒出去，task-builder 只对 ServiceError 应用 dump（参见
+  // packages/core/src/agent/task-builder.ts:546-550），locate 任务就
+  // 拿不到 dump，下游按 dump 路径做的断言（典型如
+  // packages/computer/tests/ai/zoom.test.ts:122-124）会全挂。
+  const runStrategy = async (): Promise<ZoomLocateResult> => {
+    if (strategy === 'zoomclick') {
+      return runZoomClick(options);
+    }
+    if (strategy === 'uizoomer') {
+      return runUiZoomer(options);
+    }
+    throw new Error(`Unknown zoom strategy: ${strategy}`);
+  };
+
+  try {
+    return await runStrategy();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      rect: undefined,
+      parseResult: {
+        element: undefined,
+        errors: [`zoom ${strategy} failed: ${message}`],
+      },
+      rawResponse: '',
+      usage: undefined,
+      reasoning_content: undefined,
+      zoomTrace: makeTrace(strategy, 1, false, undefined, message),
+    };
   }
-  if (strategy === 'uizoomer') {
-    return runUiZoomer(options);
-  }
-  throw new Error(`Unknown zoom strategy: ${strategy}`);
 }
