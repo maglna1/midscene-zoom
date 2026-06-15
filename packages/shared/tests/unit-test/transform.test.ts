@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { preProcessImageUrl, scaleImage } from '../../src/img/transform';
+import {
+  cropByCenter,
+  preProcessImageUrl,
+  scaleImage,
+} from '../../src/img/transform';
 
 describe('preapareImageUrl', () => {
   it('url is not a string will throw an error', async () => {
@@ -150,5 +154,94 @@ describe('scaleImage', () => {
 
     // Restore
     vi.restoreAllMocks();
+  });
+});
+
+// 用 2x2.jpeg 缩放出来的 200x200 图,方便用 center 坐标反推期望 rect。
+async function make200x200Base64() {
+  const original = await preProcessImageUrl(
+    path.resolve(__dirname, '../fixtures/2x2.jpeg'),
+    false,
+  );
+  const { imageBase64 } = await scaleImage(original, 100);
+  return imageBase64;
+}
+
+describe('cropByCenter', () => {
+  it('center inside image, no clamp', async () => {
+    const base64 = await make200x200Base64();
+    const result = await cropByCenter(base64, { x: 100, y: 100 }, 50);
+    // center=100, half=25 → left=75, top=75, w=h=50
+    expect(result.rect).toEqual({ left: 75, top: 75, width: 50, height: 50 });
+    expect(result.width).toBe(50);
+    expect(result.height).toBe(50);
+  });
+
+  it('center near left/top edges clamps origin to 0, keeps full size', async () => {
+    const base64 = await make200x200Base64();
+    // center=10, half=25 → left=top=-15 → 夹到 0;left+width=50 ≤ 200,
+    // width/height 不动 → 50x50 落在左上角。
+    const result = await cropByCenter(base64, { x: 10, y: 10 }, 50);
+    expect(result.rect).toEqual({ left: 0, top: 0, width: 50, height: 50 });
+  });
+
+  it('center near bottom-right edge shrinks width/height to fit', async () => {
+    const base64 = await make200x200Base64(); // 200x200
+    // center=(200, 200), size=50, half=25:
+    //   left=max(0, min(175, 200))=175, top=175;
+    //   left+width=225 > 200 → width=25, height 同理。
+    const result = await cropByCenter(base64, { x: 200, y: 200 }, 50);
+    expect(result.rect).toEqual({ left: 175, top: 175, width: 25, height: 25 });
+  });
+
+  it('center near bottom-right but crop fits → 完整裁剪', async () => {
+    const base64 = await make200x200Base64(); // 200x200
+    // center=(180, 180), size=40, half=20:
+    //   left=max(0, min(160, 200))=160, top=160;
+    //   left+width=200 ≤ 200 → 不动 → w=h=40
+    const result = await cropByCenter(base64, { x: 180, y: 180 }, 40);
+    expect(result.rect).toEqual({ left: 160, top: 160, width: 40, height: 40 });
+  });
+
+  it('回归: center 远超图像 + size 让 left 被夹到 imgW → 抛 "cannot fit"', async () => {
+    // 真实失败用例的简化版:用一个足够大的图,让 center 越界足以让
+    // `left = min(center.x - half, imgW) = imgW`,进而 width = 0 抛错。
+    // 旧实现抛 "crop rect collapsed to zero size",新实现抛更明确的
+    // "cannot fit crop of size ... at center (...)"。
+    const base64 = await make200x200Base64(); // 200x200
+    // center=(500, 500), size=50, half=25:
+    //   left=max(0, min(475, 200))=200, top=200;
+    //   left+width=250 > 200 → width=0 → 抛。
+    await expect(cropByCenter(base64, { x: 500, y: 500 }, 50)).rejects.toThrow(
+      /cannot fit crop of size 50/,
+    );
+  });
+
+  it('center 远超图像,即便 size 比图小也 → 抛 "cannot fit"', async () => {
+    // 200x200 图,center=(1000, 1000), size=50:
+    //   left=max(0, min(975, 200))=200, top=200;
+    //   left+width=250 > 200 → width=0 → 抛。
+    const base64 = await make200x200Base64();
+    await expect(
+      cropByCenter(base64, { x: 1000, y: 1000 }, 50),
+    ).rejects.toThrow(/cannot fit crop of size 50/);
+  });
+
+  it('size 比图大但 center 在图内 → 缩小到图大小,不抛', async () => {
+    // 200x200 图,center=(100, 100), size=500:
+    //   left=max(0, min(-150, 200))=0, top=0;
+    //   left+width=500 > 200 → width=200, height=200。
+    const base64 = await make200x200Base64();
+    const result = await cropByCenter(base64, { x: 100, y: 100 }, 500);
+    expect(result.rect).toEqual({ left: 0, top: 0, width: 200, height: 200 });
+  });
+
+  it('returns scaled image when scale is provided', async () => {
+    const base64 = await make200x200Base64();
+    const result = await cropByCenter(base64, { x: 100, y: 100 }, 50, 2);
+    // 50x50 crop + scale 2 → 输出 100x100
+    expect(result.rect).toEqual({ left: 75, top: 75, width: 50, height: 50 });
+    expect(result.width).toBe(100);
+    expect(result.height).toBe(100);
   });
 });
