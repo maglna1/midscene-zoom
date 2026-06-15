@@ -7,9 +7,9 @@ import type { PhotonImage as PhotonImageType } from '@silvia-odwyer/photon-node'
 import { getDebug } from '../logger';
 import type { Rect } from '../types';
 import { ifInNode } from '../utils';
-import { imageInfoOfBase64 } from './info';
 import getPhoton from './get-photon';
 import getSharp from './get-sharp';
+import { imageInfoOfBase64 } from './info';
 
 const imgDebug = getDebug('img');
 
@@ -353,21 +353,16 @@ export async function cropByCenter(
     `cropByCenter: size must be a positive number, got ${size}`,
   );
   const half = size / 2;
-  let left = center.x - half;
-  let top = center.y - half;
   let width = size;
   let height = size;
 
   // 把矩形夹到原图实际范围内，避免中心点靠近边缘时裁出界。
+  // 先把 left/top 夹到 [0, imgW] / [0, imgH]，再用剩余空间算 width/height，
+  // 这样即便 center 完全在图像右/下侧外面，也只会退化为右下角的小裁剪，
+  // 而不会算出负 width/height。
   const { width: imgW, height: imgH } = await imageInfoOfBase64(imageBase64);
-  if (left < 0) {
-    width += left; // 减去 |left|
-    left = 0;
-  }
-  if (top < 0) {
-    height += top;
-    top = 0;
-  }
+  const left = Math.max(0, Math.min(center.x - half, imgW));
+  const top = Math.max(0, Math.min(center.y - half, imgH));
   if (left + width > imgW) {
     width = imgW - left;
   }
@@ -376,7 +371,7 @@ export async function cropByCenter(
   }
   assert(
     width > 0 && height > 0,
-    `cropByCenter: crop rect collapsed to zero size (center=${center.x},${center.y}, size=${size}, image=${imgW}x${imgH})`,
+    `cropByCenter: cannot fit crop of size ${size} inside image ${imgW}x${imgH} at center (${center.x}, ${center.y})`,
   );
 
   const cropped = await cropByRect(imageBase64, {
