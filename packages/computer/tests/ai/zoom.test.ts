@@ -1,9 +1,10 @@
-import {
-  MIDSCENE_ZOOM_STRATEGY,
-  globalModelConfigManager,
-} from '@midscene/shared/env';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ComputerAgent, ComputerDevice } from '../../src';
+import {
+  type ExecutionDumpShape,
+  ZOOM_ENV_KEY,
+  useZoomEnvLifecycle,
+} from './zoom-helpers';
 
 vi.setConfig({ testTimeout: 180 * 1000 });
 
@@ -27,66 +28,21 @@ vi.setConfig({ testTimeout: 180 * 1000 });
  *
  * 注意 2:globalModelConfigManager 是 singleton,modelConfigMap 在首次
  * getModelConfig() 后被缓存。改 process.env 不会让它重读。每个 test
- * 在 beforeEach 调 clearModelConfigMap()(非 isolated 模式才允许,
- * 我们没传 modelConfig,合法)。否则 test 1 缓存的 zoomclick 会污染
- * test 2(env 已 delete 但 cache 里还是 zoomclick)。
+ * 在 useZoomEnvLifecycle() 注册的 beforeEach 里调 clearModelConfigMap()
+ * (非 isolated 模式才允许,我们没传 modelConfig,合法)。否则 test 1 缓存
+ * 的 zoomclick 会污染 test 2(env 已 delete 但 cache 里还是 zoomclick)。
  *
  * 注意 3:onDumpUpdate 是 setter,不是方法调用 —— agent.onDumpUpdate = (str, dump) => {}。
  * 注意 4:ServiceDump 存放在 task.log.dump 里(参见
  * packages/core/src/agent/task-builder.ts:447 task.log = { dump, ... }),
  * 不是 task.dump。task 自己没有 .dump 属性。
  *
- * 故意不 import @midscene/core 里的 IExecutionDump / ExecutionDump —
- * 它们的 type re-export 在 project references 下解析不到,所以下面
- * 直接用 unknown 捕获 dump 引用,断言时再 narrowing。测试要验的是运行时
- * 行为,不是类型。
+ * 共享的 narrowing 类型 / env 生命周期都从 ./zoom-helpers 拿 —— 跟
+ * zoom-e2e-pdf.test.ts / zoom-e2e-qos.test.ts 同源,改 schema 只改一处。
  */
 
-interface ZoomTraceShape {
-  strategy: string;
-  attempts: number;
-  usedZoom?: boolean;
-  cropRects?: unknown[];
-  gatingScore?: number;
-  warning?: string;
-}
-
-interface ServiceDumpShape {
-  type?: string;
-  taskInfo?: { zoomTrace?: ZoomTraceShape };
-}
-
-interface ExecutionTaskShape {
-  // ExecutionTask 自己没有 .dump 属性。ServiceDump 存放在 task.log.dump
-  // 里(参见 task-builder.ts:447 task.log = { dump, rawResponse, ... })。
-  log?: { dump?: ServiceDumpShape };
-}
-
-interface ExecutionDumpShape {
-  tasks: ExecutionTaskShape[];
-}
-
-const ZOOM_ENV_KEY = MIDSCENE_ZOOM_STRATEGY;
-
 describe('ComputerAgent with zoom', () => {
-  let savedZoomEnv: string | undefined;
-
-  beforeEach(() => {
-    savedZoomEnv = process.env[ZOOM_ENV_KEY];
-    // 见上方"注意 2":清掉 singleton 的 modelConfigMap 缓存,让下一次
-    // getModelConfig() 重新从 process.env 读取。否则 test 1 设的
-    // zoomclick 会被缓存住,污染 test 2(env 已 delete 但 cache 里还是 zoomclick)。
-    globalModelConfigManager.clearModelConfigMap();
-  });
-
-  afterEach(() => {
-    // 还原 env,避免污染后续测试 / 进程
-    if (savedZoomEnv === undefined) {
-      delete process.env[ZOOM_ENV_KEY];
-    } else {
-      process.env[ZOOM_ENV_KEY] = savedZoomEnv;
-    }
-  });
+  useZoomEnvLifecycle();
 
   it('MIDSCENE_ZOOM_STRATEGY=zoomclick propagates into taskInfo.zoomTrace on aiLocate', async () => {
     // 走 env 注入,避免触发 ModelConfigManager 的 isolated mode
