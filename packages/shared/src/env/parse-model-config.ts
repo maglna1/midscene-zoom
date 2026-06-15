@@ -21,7 +21,7 @@ import {
   OPENAI_BASE_URL,
   type TIntent,
   type TModelFamily,
-  TZoomStrategy,
+  type TZoomStrategy,
   UITarsModelVersion,
   ZOOM_STRATEGY_VALUES,
 } from './types';
@@ -304,10 +304,9 @@ export const parseOpenaiSdkConfig = ({
       return Number.isFinite(num) ? num : undefined;
     })(),
     zoomStrategy: parseZoomStrategy(provider[keys.zoomStrategy]),
-    zoomConfig: parseJson(
-      keys.zoomConfig,
-      provider[keys.zoomConfig],
-    ) as IZoomConfig | undefined,
+    zoomConfig: parseJson(keys.zoomConfig, provider[keys.zoomConfig]) as
+      | IZoomConfig
+      | undefined,
   };
 };
 
