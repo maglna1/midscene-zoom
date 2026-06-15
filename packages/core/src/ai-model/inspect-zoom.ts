@@ -610,12 +610,9 @@ export async function runZoomClick(
       break;
     }
 
-    // 把细化后的 bbox 中心映射回原图坐标。
-    const inner = rectCenter(r.rect);
-    center = {
-      x: crop.rect.left + inner.x,
-      y: crop.rect.top + inner.y,
-    };
+    // locateOnImage 已经通过 searchConfig.mapping 把 r.rect 映射回
+    // 原图坐标,直接用就行(对齐 runUiZoomer:835)。
+    center = rectCenter(r.rect);
   }
 
   // 把 lastResult.rect 映射回原图坐标。细化阶段使用了带 mapping 的
