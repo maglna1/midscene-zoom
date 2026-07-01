@@ -31,7 +31,7 @@
  */
 
 import { sleep } from '@midscene/core/utils';
-import { beforeAll, describe, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputerAgent, ComputerDevice } from '../../src';
 import type { ExecutionDumpShape } from './zoom-helpers';
 
@@ -85,6 +85,57 @@ describe
         // 4. 兜底验证 Edge 真的启动了。不指定窗口细节(标签栏、地址栏
         //    等),让 LLM 自适应 Edge 不同版本的 UI 变化。
         await agent.aiAssert('Microsoft Edge window is visible on the desktop');
+
+        // 5. dump 字段验证 —— 这是这次测试的核心断言。覆盖 spec 里
+        //    三个 scenario:
+        //      - Win 那次 aiTap 走 deepLocate,dump.deepLocate === true
+        //      - Edge 那次 aiTap 不走 deepLocate,dump.deepLocate falsy
+        //      - dump 里确实记录了这两个 prompt(没被静默吞掉)
+        //
+        //    ServiceDumpShape 在 zoom-helpers 里只列了 zoom 测试用到的
+        //    字段(type / taskInfo)。deepLocate 和 userQuery 在运行时
+        //    存在,但静态类型没声明,所以这里把 lastExecDump cast 一次,
+        //    下面的字段访问就跟 brief 完全一致。
+        const dump = lastExecDump as unknown as {
+          tasks: Array<{
+            log?: {
+              dump?: {
+                type?: string;
+                userQuery?: { element?: string };
+                deepLocate?: boolean;
+              };
+            };
+          }>;
+        } | null;
+        const tasks = dump?.tasks ?? [];
+        const locateTasks = tasks.filter((t) => t.log?.dump?.type === 'locate');
+        const winTask = locateTasks.find((t) =>
+          String(t.log?.dump?.userQuery?.element ?? '').includes(
+            'Windows start button',
+          ),
+        );
+        const edgeTask = locateTasks.find((t) =>
+          String(t.log?.dump?.userQuery?.element ?? '').includes(
+            'Microsoft Edge',
+          ),
+        );
+
+        expect(
+          winTask,
+          'expected locate dump for "Windows start button" prompt',
+        ).toBeDefined();
+        expect(
+          edgeTask,
+          'expected locate dump for "Microsoft Edge" prompt',
+        ).toBeDefined();
+        expect(
+          winTask?.log?.dump?.deepLocate,
+          'Win tap should set deepLocate',
+        ).toBe(true);
+        expect(
+          edgeTask?.log?.dump?.deepLocate,
+          'Edge tap should NOT set deepLocate',
+        ).toBeFalsy();
       },
       360 * 1000,
     );
