@@ -63,9 +63,30 @@ describe
       await device.connect();
     });
 
-    // it 块在 Task 2 / Task 3 补全
-    it('placeholder — replaced in Task 2', async () => {
-      expect(agent).toBeDefined();
-    });
+    it(
+      'click Windows start button (deepLocate: true) then click Edge taskbar pin',
+      async () => {
+        // 1. 点 Win 开始按钮 —— 走 deepLocate 路径,section-locator +
+        //    2x 放大。dump 里这次 locate task 的 deepLocate === true。
+        await agent.aiTap(
+          'Windows start button on the left side of the taskbar',
+          { deepLocate: true },
+        );
+
+        // 2. 等开始菜单动画完成。Win11 默认开始菜单浮在任务栏之上,
+        //    不会遮住 Edge pin,但需要几百毫秒让菜单完全渲染。
+        //    实测 1500ms 够;不够再调。
+        await sleep(1500);
+
+        // 3. 点任务栏上 Edge 的 pin —— 普通 locate,不走 deepLocate。
+        //    dump 里这次 locate task 的 deepLocate 是 falsy / undefined。
+        await agent.aiTap('Microsoft Edge icon pinned on the taskbar');
+
+        // 4. 兜底验证 Edge 真的启动了。不指定窗口细节(标签栏、地址栏
+        //    等),让 LLM 自适应 Edge 不同版本的 UI 变化。
+        await agent.aiAssert('Microsoft Edge window is visible on the desktop');
+      },
+      360 * 1000,
+    );
   },
 );
